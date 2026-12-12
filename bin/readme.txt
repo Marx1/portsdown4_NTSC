@@ -17,7 +17,7 @@ dvb_t_stack is compiled
 
 dvb2iq is compiled
 
-ffmpeg was compiled by davecrump and is 
+ffmpeg 7.1 was compiled by marx1 and is 
 downloaded from github, with alsa and omx encoder support
 
 keyedstream is compiled (for repeater streaming) (not currently incuded in Portsdown 4)

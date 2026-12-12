@@ -2922,7 +2922,7 @@ void ReadBandDetails()
     strcpy(Param, TabBand[i]);
     strcat(Param, "plutopwr");
     GetConfigParam(PATH_PPRESETS, Param, Value);
-    TabBandPlutoLevel[i] = -1 * atoi(Value);  // Pluto level is saved as 0 - 71 but used as 0 to -71
+    TabBandPlutoLevel[i] = atoi(Value);
 
     strcpy(Param, TabBand[i]);
     strcat(Param, "lo");
@@ -11058,7 +11058,7 @@ void ChangeBandDetails(int NoButton)
   int RFEState = -1;
   int RFEAtt = 1;
   int RFEPort = -1;
-  int PlutoLevel = 1;
+  int PlutoLevel = 11;
   float LO = 1000001;
   char Numbers[10] ="";
   char TexttoSave[63];
@@ -11284,21 +11284,21 @@ void ChangeBandDetails(int NoButton)
 
   // Pluto Power
   snprintf(ActualValue, 30, "%d", TabBandPlutoLevel[band]);
-  while ((PlutoLevel < -71) || (PlutoLevel > 0) || (strlen(KeyboardReturn) < 1))  // PlutoLevel init at 1
+  while ((PlutoLevel < -71) || (PlutoLevel > 10) || (strlen(KeyboardReturn) < 1))  // PlutoLevel init at 11
   {
     if (strcmp(CurrentModeOPtext, "Pluto") == 0)
     {
-      snprintf(Prompt, 63, "Set the Pluto Power for the %s Band (0 to -71):", TabBandLabel[band]);
+      snprintf(Prompt, 63, "Set Pluto Power for %s Band (-71 to +10):", TabBandLabel[band]);
     }
     else
     {
-      snprintf(Prompt, 63, "Set the LibreSDR Power for the %s Band (0 to -71):", TabBandLabel[band]);
+      snprintf(Prompt, 63, "Set LibreSDR Power for %s Band (-71 to +10):", TabBandLabel[band]);
     }
     Keyboard(Prompt, ActualValue, 3);
     PlutoLevel = atoi(KeyboardReturn);
   }
   TabBandPlutoLevel[band] = PlutoLevel;
-  snprintf(Value, 3, "%d", -1 * PlutoLevel);
+  snprintf(Value, 5, "%d", PlutoLevel);
   strcpy(Param, TabBand[band]);
   strcat(Param, "plutopwr");
   SetConfigParam(PATH_PPRESETS, Param, Value);
@@ -11471,7 +11471,7 @@ void DoFreqChange()
   strcpy(Param, TabBand[CurrentBand]);
   strcat(Param, "plutopwr");
   GetConfigParam(PATH_PPRESETS, Param, Value);
-  TabBandPlutoLevel[CurrentBand] = -1 * atoi(Value);
+  TabBandPlutoLevel[CurrentBand] = atoi(Value);
   strcpy(Param, "plutopwr");
   SetConfigParam(PATH_PCONFIG ,Param, Value);
 
@@ -11777,7 +11777,7 @@ void SetDeviceLevel()
   int ExpLevel = -1;
   int LimeGain = -1;
   int MuntjacGain = -1;
-  int PlutoLevel = 1; // valid range -71 to 0, bit stored as 71 to 0 in config file
+  int PlutoLevel = 11; // valid range -71 to +10, stored as signed power
 
   if (strcmp(CurrentModeOP, TabModeOP[2]) == 0)  // DATV Express
   {
@@ -11831,22 +11831,22 @@ void SetDeviceLevel()
   }
   else if ((strcmp(CurrentModeOP, "PLUTO") == 0) || (strcmp(CurrentModeOP, "LIBRESDR") == 0))  // Pluto
   {
-    while ((PlutoLevel < -71) || (PlutoLevel > 0) || (strlen(KeyboardReturn) < 1))
+    while ((PlutoLevel < -71) || (PlutoLevel > 10) || (strlen(KeyboardReturn) < 1))
     {
       if (strcmp(CurrentModeOPtext, "Pluto") == 0)
       {
-        snprintf(Prompt, 63, "Set the Pluto Power for the %s Band (0 to -71):", TabBandLabel[CurrentBand]);
+        snprintf(Prompt, 63, "Set Pluto Power for %s Band (-71 to +10):", TabBandLabel[CurrentBand]);
       }
       else
       {
-        snprintf(Prompt, 63, "Set the LibreSDR Power for the %s Band (0 to -71):", TabBandLabel[CurrentBand]);
+        snprintf(Prompt, 63, "Set LibreSDR Power for %s Band (-71 to +10):", TabBandLabel[CurrentBand]);
       }
       snprintf(Value, 5, "%d", TabBandPlutoLevel[CurrentBand]);
       Keyboard(Prompt, Value, 3);
       PlutoLevel = atoi(KeyboardReturn);
     }
     TabBandPlutoLevel[CurrentBand] = PlutoLevel;
-    snprintf(Value, 3, "%d", -1 * PlutoLevel);
+    snprintf(Value, 5, "%d", PlutoLevel);
     strcpy(Param, TabBand[CurrentBand]);
     strcat(Param, "plutopwr");
     SetConfigParam(PATH_PPRESETS, Param, Value);
