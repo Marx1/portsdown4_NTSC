@@ -18,7 +18,7 @@ These are main modulators that we've tested:
 
 Currently the best is the Pluto/Pluto Plus, followed by the Lime and the DATV Express. 
 
-**Portsdown 4 does NOT support the BATC Filter Modulator board  or the "Fred Board" made by Fred Coe WB6ASU You need the Portsdown 2020 code for that. **
+**Portsdown 4 does NOT support the BATC Filter Modulator board  or the "Fred Board" made by Fred Coe WB6ASU You need the Portsdown 2020 code for that.**
 
 # Known working Input, output and Encoding settings
 
