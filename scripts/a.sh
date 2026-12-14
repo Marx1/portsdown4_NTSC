@@ -466,6 +466,10 @@ else # h264
 fi
 
 # Set FFmpeg transmission resolution independently of camera capture size.
+if [ "$MODE_INPUT" == "ANALOGCAM" ]; then
+  FORMAT="480p"
+fi
+
 case "$FORMAT" in
   "1080p") TX_WIDTH=1920; TX_HEIGHT=1080; TX_SAR="1/1"; TX_CANVAS_WIDTH=1920 ;;
   "720p")  TX_WIDTH=1280; TX_HEIGHT=720;  TX_SAR="1/1"; TX_CANVAS_WIDTH=1280 ;;
@@ -691,7 +695,7 @@ case "$MODE_INPUT" in
           -i $VID_PICAM \
           -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
           -f flv \
-          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
 
       elif [ "$AUDIO_PREF" == "bleeps" ]; then
 
@@ -707,7 +711,7 @@ case "$MODE_INPUT" in
           -c:v h264_omx -b:v $BITRATE_VIDEO -g 25 \
           -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
           -f flv \
-          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
 
        else
 
@@ -724,7 +728,7 @@ case "$MODE_INPUT" in
           -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
           -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
           -f flv \
-          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
       fi
       exit
     fi
@@ -999,6 +1003,9 @@ fi
 
     if [ "$MODE_OUTPUT" == "PLUTO" ] && [ "$MODE_INPUT" == "WEBCAMH264" ] && [ "$MODULATION" != "DVB-T" ] && [ "$MODULATION" != "DVB-T2" ]; then
 
+      ORIGINAL_AUDIO_CHANNELS=$AUDIO_CHANNELS
+      ORIGINAL_AUDIO_SAMPLE=$AUDIO_SAMPLE
+
       # Set default format to catch undocumented webcams (note mono audio at 48K sample rate)
       INPUT_FORMAT="yuyv422"
       VIDEO_WIDTH=640
@@ -1102,18 +1109,30 @@ fi
         ;;
       esac
 
+      if [ "$AUDIO_CARD" == "0" ]; then
+        AUDIO_CHANNELS=$ORIGINAL_AUDIO_CHANNELS
+        AUDIO_SAMPLE=$ORIGINAL_AUDIO_SAMPLE
+      fi
+
+      if [ "$AUDIO_CARD" == "0" ] && [ "$AUDIO_CHANNELS" == "1" ]; then
+        AUDIO_INPUT="-f lavfi -i sine=frequency=500:beep_factor=4:sample_rate=$AUDIO_SAMPLE"
+      elif [ "$AUDIO_CARD" == "0" ]; then
+        AUDIO_INPUT="-f lavfi -i anullsrc=r=$AUDIO_SAMPLE:cl=mono"
+      else
+        AUDIO_INPUT="-f alsa -thread_queue_size 2048 -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE -i plughw:$AUDIO_CARD_NUMBER,0"
+      fi
+
       echo "Webcam capture: ${VIDEO_WIDTH}x${VIDEO_HEIGHT}; TX: ${TX_WIDTH}x${TX_HEIGHT}p at ${TX_FPS} fps"
-      rpidatv/bin/ffmpeg -thread_queue_size 2048 \
+      $PATHRPI"/ffmpeg" -nostdin -thread_queue_size 2048 \
         -f v4l2 -input_format $INPUT_FORMAT -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
         -i $VID_WEBCAM \
-        -f alsa -thread_queue_size 2048 -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
-        -i hw:$AUDIO_CARD_NUMBER,0 \
+        $AUDIO_INPUT \
         -filter_complex "[0:v]${TX_VIDEO_FILTER}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
-        -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
--bsf:v "h264_metadata=tick_rate=60:fixed_frame_rate_flag=1:sample_aspect_ratio=${TX_SAR}:aud=insert" \
+        -c:v h264_omx -b:v $BITRATE_VIDEO -g $TX_FPS \
+        -bsf:v "h264_metadata=tick_rate=$((TX_FPS*2)):fixed_frame_rate_flag=1:sample_aspect_ratio=${TX_SAR}:aud=insert" \
         -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
         -f flv \
-        rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+        rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
       exit
     fi
 
@@ -1135,16 +1154,16 @@ fi
       if [ "$MODE_OUTPUT" == "PLUTO" ] && [ "$MODE_INPUT" == "ANALOGCAM" ]; then
         INPUT_FORMAT="yuyv422"
         echo "EasyCap TX: ${TX_WIDTH}x${TX_HEIGHT}p at ${TX_FPS} fps"
-        rpidatv/bin/ffmpeg -thread_queue_size 2048 \
+        $PATHRPI"/ffmpeg" -nostdin -thread_queue_size 2048 \
           -f v4l2 -input_format $INPUT_FORMAT \
           -i $ANALOGCAMNAME \
-          -f alsa -thread_queue_size 2048 -ac $AUDIO_CHANNELS  \
-          -i hw:$AUDIO_CARD_NUMBER,0 \
-          -filter_complex "[0:v]yadif=mode=send_frame:parity=auto:deint=all,setsar=8/9,${TX_VIDEO_FILTER}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
-          -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
+          -f alsa -thread_queue_size 2048 -channels $AUDIO_CHANNELS -sample_rate $AUDIO_SAMPLE \
+          -i plughw:$AUDIO_CARD_NUMBER,0 \
+          -filter_complex "[0:v]yadif=mode=send_frame:parity=auto:deint=all,setsar=8/9,${TX_VIDEO_FILTER/,fps=${TX_FPS}/}[v];[1:a]asetpts=N/SR/TB,${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
+          -fps_mode passthrough -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
           -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
           -f flv \
-          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
 
         # Set the EasyCap contrast to prevent crushed whites
         sleep 0.7
@@ -1465,7 +1484,7 @@ fi
         -i $IMAGEFILE -framerate 1 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
         -c:v h264_omx -b:v $BITRATE_VIDEO \
         -f flv \
-        rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+        rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
       exit
     fi
 
@@ -1504,7 +1523,7 @@ fi
           -framerate 29.97 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
           -c:v h264_omx -b:v $BITRATE_VIDEO \
           -f flv \
-          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
       exit
     fi
 
@@ -1534,7 +1553,7 @@ fi
             -framerate 29.97 -video_size 720x480 -c:v h264_omx -b:v $BITRATE_VIDEO \
             
         -f flv \
-        rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+        rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
       exit
     fi
 
@@ -1709,7 +1728,7 @@ fi
         rpidatv/bin/ffmpeg -thread_queue_size 2048 \
           -i udp://"$UDPINPORT"?fifo_size=1000000"&"overrun_nonfatal=1 -c:v copy -c:a copy \
           -f flv \
-          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
         exit
         ;;
         *)
@@ -2327,7 +2346,7 @@ exit
             -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO\
             -filter_complex "[0:a]${AUDIO_FILTER}[a]" -map 0:v:0 -map "[a]" \
             -f flv \
-            rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,/$PLUTOCALL, &
+            rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
         ;;
       esac
     fi
@@ -2346,7 +2365,6 @@ exit
 #echo AUDIO_CARD $AUDIO_CARD
 #echo AUDIO_CARD_NUMBER $AUDIO_CARD_NUMBER
 #echo ARECORD_BUF $ARECORD_BUF
-Echo  "line 2232"
       # If PiCam is present unload driver   
       vcgencmd get_camera | grep 'detected=1' >/dev/null 2>/dev/null
       RESULT="$?"
@@ -2375,6 +2393,33 @@ Echo  "line 2232"
       fi
 
       #SCALE="$VIDEO_WIDTH":"$VIDEO_HEIGHT"
+
+
+      ##################### Pluto DVB-S/S2 H264 CamLink Code ##############################
+
+      if [ "$MODE_OUTPUT" == "PLUTO" ] && [ "$MODULATION" != "DVB-T" ] && [ "$MODULATION" != "DVB-T2" ]; then
+        INPUT_FORMAT="nv12"
+        VIDEO_WIDTH=$TX_WIDTH
+        VIDEO_HEIGHT=$TX_HEIGHT
+        VIDEO_FPS=$TX_FPS
+
+        echo "CamLink TX: ${TX_WIDTH}x${TX_HEIGHT}p at ${TX_FPS} fps"
+
+        $PATHRPI"/ffmpeg" -nostdin -thread_queue_size 2048 \
+          -f v4l2 -input_format $INPUT_FORMAT -framerate $VIDEO_FPS \
+          -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
+          -i $VID_WEBCAM \
+          -f alsa -thread_queue_size 2048 -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
+          -i plughw:$AUDIO_CARD_NUMBER,0 \
+          -filter_complex "[0:v]${TX_VIDEO_FILTER}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
+          -c:v h264_omx -b:v $BITRATE_VIDEO -g $TX_FPS \
+          -bsf:v "h264_metadata=tick_rate=$((TX_FPS*2)):fixed_frame_rate_flag=1:sample_aspect_ratio=${TX_SAR}:aud=insert" \
+          -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
+          -f flv \
+          rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
+
+        exit
+      fi
 
   #==================================== HDMI INPUT FROM CAM LINK 4K.  OUTPUT TO STREAMER  ==========================
 
