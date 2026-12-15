@@ -12,9 +12,9 @@ Our thanks to Evariste, Heather, Charles and all the other contributors to this 
 These are main modulators that we've tested:
 - Lime Mini
 - Alam Pluto (The blue one from Analog Devices)
-- [Pluto Plus] (https://www.amazon.com/Software-Transceiver-70MHz-6GHz-Upgradeable-Zynq-7010/dp/B0GXMZTS4P)
+- [Pluto Plus](https://www.amazon.com/Software-Transceiver-70MHz-6GHz-Upgradeable-Zynq-7010/dp/B0GXMZTS4P)
 - DATV Express (No longer available)
-- [Munkjack] (https://batc.org.uk/shop/muntjac/)  70cm/2.4ghz only
+- [Muntjac](https://batc.org.uk/shop/muntjac/)  70cm/2.4ghz only
 
 Currently the best is the Pluto/Pluto Plus, followed by the Lime and the DATV Express. 
 
@@ -160,20 +160,24 @@ You're done!
 
 The preferred installation method only needs a Windows PC connected to the same (internet-connected) network as your Raspberry Pi.  Do not connect a keyboard or HDMI display directly to your Raspberry Pi.
 
-- First download the 2023-05-03 release of Raspberry Pi OS Lite (Legacy) on to your Windows PC from here 
+1. First download the 2023-05-03 release of Raspberry Pi OS Lite (Legacy) on to your Windows PC from here 
 https://downloads.raspberrypi.org/raspios_oldstable_lite_armhf/images/raspios_oldstable_lite_armhf-2023-05-03/2023-05-03-raspios-buster-armhf-lite.img.xz
 
-- Unzip the image (using 7zip as it is a .xz compressed file) and then transfer it to a Micro-SD Card using Win32diskimager https://sourceforge.net/projects/win32diskimager/ OR the official raspberry pi imager. (If you use the official raspberry pi imager, DO NOT customize anything outside of adding SSH keys or timezone. The username MUST stay pi.)
+2. Unzip the image (using 7zip as it is a .xz compressed file) and then transfer it to a Micro-SD Card using Win32diskimager https://sourceforge.net/projects/win32diskimager/ OR the official raspberry pi imager. (If you use the official raspberry pi imager, DO NOT customize anything outside of adding SSH keys or timezone. The username MUST stay pi.)
 
-- Before you remove the card from your Windows PC, look at the card with windows explorer; the volume should be labeled "boot".  Create a new empty file called ssh in the top-level (root) directory by right-clicking, selecting New, Text Document, and then change the name to ssh (not ssh.txt).  You should get a window warning about changing the filename extension.  Click OK.  If you do not get this warning, you have created a file called ssh.txt and you need to rename it ssh.  IMPORTANT NOTE: by default, Windows (all versions) hides the .txt extension on the ssh file.  To change this, in Windows Explorer, select File, Options, click the View tab, and then untick "Hide extensions for known file types". Then click OK.
+3. Look at the card with windows explorer; the volume should be labeled "boot".  
+   Create a new empty file called ssh in the top-level (root) directory by right-clicking, selecting New, Text Document, and then change the name to ssh (not ssh.txt).  
+   You should get a window warning about changing the filename extension.  Click OK.  
+   **If you do not get this warning, you have created a file called ssh.txt and you need to rename it ssh.**
+     IMPORTANT NOTE: by default, Windows (all versions) hides the .txt extension on the ssh file.  To change this, in Windows Explorer, select File, Options, click the View tab, and then untick "Hide extensions for known file types". Then click OK.
 
-- If you have a Pi Camera and/or touchscreen display, you can connect them now.  Power up the RPi with the new card inserted, and a network connection.  Do not connect a keyboard or HDMI display to the Raspberry Pi. 
+4. If you have a Pi Camera and/or touchscreen display, you can connect them now.  Power up the RPi with the new card inserted, and a network connection.  Do not connect a keyboard or HDMI display to the Raspberry Pi. 
 
-- Find the IP address of your Raspberry Pi using an IP Scanner (such as Advanced IP Scanner http://filehippo.com/download_advanced_ip_scanner/ for Windows, or Fing on an iPhone) to get the RPi's IP address.
+5. Find the IP address of your Raspberry Pi using an IP Scanner (such as Advanced IP Scanner http://filehippo.com/download_advanced_ip_scanner/ for Windows, or Fing on an iPhone) to get the RPi's IP address. If you use Ubiquiti Unifi, you can find it in your Unifi console.
 
-- From your windows PC use Putty (http://www.chiark.greenend.org.uk/~sgtatham/putty/download.html) to log in to the IP address that you noted earlier.  You will get a Security warning the first time you try; this is normal.
+6. From your windows PC use Putty (http://www.chiark.greenend.org.uk/~sgtatham/putty/download.html) to log in to the IP address that you noted earlier.  You will get a Security warning the first time you try; this is normal.
 
-- Log in (user: pi, password: raspberry) then cut and paste the following code in, one line at a time:
+7. Log in (user: pi, password: raspberry) then cut and paste the following code in, one line at a time:
 
 ```sh
 wget https://raw.githubusercontent.com/Marx1/portsdown4_NTSC/master/install_portsdown.sh
@@ -181,9 +185,9 @@ chmod +x install_portsdown.sh
 ./install_portsdown.sh -u Marx1
 ```
 
-The initial build can take between 45 minutes and one hour, however it does not need any user input, so go and make a cup of coffee and keep an eye on the touchscreen.  When the build is finished the Pi will reboot and start-up with the touchscreen menu.
+  The initial build can take between 45 minutes and one hour, however it does not need any user input, so go and make a cup of coffee and keep an eye on the touchscreen.  When the build is finished the Pi will reboot and start-up with the touchscreen menu.
 
-Once installed. Access the portsdown menu via /home/pi/rpidatv/scripts/menu.sh
+8. Access the portsdown menu via /home/pi/rpidatv/scripts/menu.sh
 
 
 
