@@ -362,26 +362,29 @@ echo "--------------------------------------------"
 
 # For libmpegts
 cd /home/pi/avc2ts
-git clone https://github.com/F5OEO/libmpegts.git
-cd libmpegts
-# Overwrite updated config version files 202307170
-cp /home/pi/rpidatv/scripts/configs/config.guess config.guess
-cp /home/pi/rpidatv/scripts/configs/config.sub config.sub
-./configure
-make
-cd ../
+git clone https://github.com/Marx1/libmpegts.git || exit 1
+cd libmpegts || exit 1
+# Install updated config helpers, forcing Linux line endings before execution.
+install -m 755 /home/pi/rpidatv/scripts/configs/config.guess config.guess || exit 1
+install -m 755 /home/pi/rpidatv/scripts/configs/config.sub config.sub || exit 1
+sed -i 's/\r$//' config.guess config.sub || exit 1
+./configure || exit 1
+make || exit 1
+cd ../ || exit 1
 
 # For libfdkaac
-git clone https://github.com/mstorsjo/fdk-aac.git
-cd fdk-aac
-# Overwrite updated config version files 202307170
-cp /home/pi/rpidatv/scripts/configs/config.guess config.guess
-cp /home/pi/rpidatv/scripts/configs/config.sub config.sub
-./autogen.sh
-./configure
-make && sudo make install
-sudo ldconfig
-cd ../
+git clone https://github.com/mstorsjo/fdk-aac.git || exit 1
+cd fdk-aac || exit 1
+# Install updated config helpers, forcing Linux line endings before execution.
+install -m 755 /home/pi/rpidatv/scripts/configs/config.guess config.guess || exit 1
+install -m 755 /home/pi/rpidatv/scripts/configs/config.sub config.sub || exit 1
+sed -i 's/\r$//' config.guess config.sub || exit 1
+./autogen.sh || exit 1
+./configure || exit 1
+make || exit 1
+sudo make install || exit 1
+sudo ldconfig || exit 1
+cd ../ || exit 1
 
 #libyuv should be used for fast picture transformation : not yet implemented
 git clone https://chromium.googlesource.com/libyuv/libyuv
