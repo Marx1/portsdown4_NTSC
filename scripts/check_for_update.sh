@@ -1,134 +1,92 @@
 #!/bin/bash
 
-## Check which version number to look up. From M0DNY 201905090
-GIT_SRC_FILE=".portsdown_gitsrc"
-if [ -e ${GIT_SRC_FILE} ]; then
-  GIT_SRC=$(</home/pi/${GIT_SRC_FILE})
+# Check for a published update to the Portsdown 4 NTSC fork.
+# Use the same repository owner as update.sh.
+GIT_SRC_FILE="/home/pi/.portsdown_gitsrc"
+GIT_SRC="Marx1"
+if [ -f "$GIT_SRC_FILE" ]; then
+  GIT_SRC=$(tr -d '\r' < "$GIT_SRC_FILE")
+fi
+case "$GIT_SRC" in
+  ""|BritishAmateurTelevisionClub|davecrump) GIT_SRC="Marx1" ;;
+esac
+if [[ ! "$GIT_SRC" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]; then
+  printf 'Invalid GitHub repository owner in %s\n' "$GIT_SRC_FILE" >&2
+  exit 1
+fi
+
+BASE_URL="https://raw.githubusercontent.com/${GIT_SRC}/portsdown4_NTSC/master"
+VERSION_URL="$BASE_URL/scripts/latest_version.txt"
+UPDATE_URL="$BASE_URL/update.sh"
+INSTALLED_FILE="/home/pi/rpidatv/scripts/installed_version.txt"
+UPDATE_FILE="/home/pi/update.sh"
+
+# Use temporary files so a failed download cannot overwrite the installed
+# version or an existing updater.
+VERSION_TMP=$(mktemp) || exit 1
+UPDATE_TMP=""
+cleanup() {
+  rm -f -- "$VERSION_TMP"
+  if [ -n "$UPDATE_TMP" ]; then rm -f -- "$UPDATE_TMP"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if ! wget --timeout=10 --tries=2 -q -O "$VERSION_TMP" "$VERSION_URL"; then
+  printf 'Unable to download the latest NTSC version from:\n%s\n' "$VERSION_URL" >&2
+  printf '\nPress any key to return to the main menu\n'
+  read -r -n 1
+  exit 1
+fi
+
+LATESTVERSION=$(tr -d '\r' < "$VERSION_TMP")
+if [[ ! "$LATESTVERSION" =~ ^20[0-9]{7}$ ]]; then
+  printf 'Invalid published version (expected 9 digits beginning with 20).\n' >&2
+  printf '\nPress any key to return to the main menu\n'
+  read -r -n 1
+  exit 1
+fi
+
+if [ -f "$INSTALLED_FILE" ]; then
+  INSTALLEDVERSION=$(tr -d '\r' < "$INSTALLED_FILE")
 else
-  GIT_SRC="BritishAmateurTelevisionClub"
+  INSTALLEDVERSION=""
 fi
 
-## If version was Dev (davecrump), check production version number
-if [ "$GIT_SRC" == "davecrump" ]; then
-  GIT_SRC="BritishAmateurTelevisionClub"
+printf 'Repository: %s/portsdown4_NTSC\n' "$GIT_SRC"
+printf 'Latest version: %s\n' "$LATESTVERSION"
+if [[ ! "$INSTALLEDVERSION" =~ ^20[0-9]{7}$ ]]; then
+  printf 'Installed version is missing or invalid. Force an update? (y/n)\n'
+elif [ "$LATESTVERSION" -gt "$INSTALLEDVERSION" ]; then
+  printf 'Installed version: %s\n' "$INSTALLEDVERSION"
+  printf 'An update is available. Upgrade now? (y/n)\n'
+elif [ "$LATESTVERSION" -eq "$INSTALLEDVERSION" ]; then
+  printf 'The installed version %s is the latest available. Force an update? (y/n)\n' "$INSTALLEDVERSION"
+else
+  printf 'The installed version %s is newer than the published version. Force an update? (y/n)\n' "$INSTALLEDVERSION"
 fi
 
-## Download the latest_version file
-cd /home/pi/rpidatv/scripts
-rm /home/pi/rpidatv/scripts/latest_version.txt  >/dev/null 2>/dev/null
-wget --timeout=2 https://raw.githubusercontent.com/${GIT_SRC}/portsdown4/master/scripts/latest_version.txt
-
-## Create the file if it doesn't exist
-if  [ ! -f "latest_version.txt" ]; then
-    echo '000000000' > latest_version.txt
+read -r -n 1
+printf '\n'
+if [[ "$REPLY" != "y" && "$REPLY" != "Y" ]]; then
+  printf 'Not upgrading\n'
+  exit 0
 fi
 
-## Check the file has a valid format (first 2 characters are 20)
-CHECK=$(head -c 2 latest_version.txt)
-if [ $CHECK -ne "20" ];  ## If not a valid version number
-then                     ## then check the internet connection
-  ping 8.8.8.8 -c1 >/dev/null 2>/dev/null
-  if [ $? -eq "0" ];     ## If ping to Google successful
-  then
-    printf "Unable to connect to GitHub to check the latest version.\n\n"
-    printf "There is a working internet connection,\n"
-    printf "but GitHub is not responding or being blocked.\n\n"
-    printf "Try connecting to: \n\nhttps://raw.githubusercontent.com/BritishAmateurTelevisionClub/portsdown4/master/scripts/latest_version.txt\n\n"
-    printf "in a web browser on another computer on the same network to diagnose the fault.\n"
-  else                   ## If ping to Google unsuccesful
-    printf "Unable to connect to the internet\n"
-    printf "Please check your internet connection and then try again\n"
-  fi
-  printf "\nPress any key to return to the main menu\n"
-  read -n 1
-  exit
+UPDATE_TMP=$(mktemp "/home/pi/.portsdown-update.XXXXXXXX") || exit 1
+if ! wget --timeout=30 --tries=2 -q -O "$UPDATE_TMP" "$UPDATE_URL"; then
+  printf 'Unable to download update script from:\n%s\n' "$UPDATE_URL" >&2
+  exit 1
 fi
-
-## Format OK, so check against installed version
-LATESTVERSION=$(head -c 9 latest_version.txt)
-rm /home/pi/rpidatv/scripts/latest_version.txt  >/dev/null 2>/dev/null
-
-## Check installed version
-INSTALLEDVERSION=$(head -c 9 installed_version.txt)
-cd /home/pi
-
-## Compare versions
-if [ $LATESTVERSION -eq $INSTALLEDVERSION ];    ## No need for upgrade
-then
-    printf "The installed version "$INSTALLEDVERSION" is the latest available\n\n"
-    printf "Do you want to force an upgrade now? (y/n)\n"
-    read -n 1
-    printf "\n"
-    if [[ "$REPLY" = "y" || "$REPLY" = "Y" ]]; then  ## Force upgrade requested
-        printf "\nUpgrading now...\n"
-        cd /home/pi
-        rm update.sh >/dev/null 2>/dev/null
-        wget https://raw.githubusercontent.com/BritishAmateurTelevisionClub/portsdown4/master/update.sh
-        chmod +x update.sh
-        /home/pi/update.sh -p
-        exit
-    elif [[ "$REPLY" = "d" || "$REPLY" = "D" ]]; then  ## Development upgrade requested
-        printf "\nUpgrading now to the Development Version...\n"
-        cd /home/pi
-        rm update.sh >/dev/null 2>/dev/null
-        wget https://raw.githubusercontent.com/davecrump/portsdown4/master/update.sh
-        chmod +x update.sh
-        /home/pi/update.sh -d
-        exit
-    else                                        ## Force upgrade not required
-        printf "Not upgrading\n"
-        sleep 2
-    fi
-    exit
+# Check the downloaded script before replacing or executing the existing one.
+if [ ! -s "$UPDATE_TMP" ] || ! head -n 1 "$UPDATE_TMP" | grep -q '^#!/bin/bash' || ! bash -n "$UPDATE_TMP"; then
+  printf 'Downloaded update script is invalid; no update was started.\n' >&2
+  exit 1
 fi
-
-if [ $LATESTVERSION -gt $INSTALLEDVERSION ];    ## Upgrade available
-then
-    printf "The installed version is "$INSTALLEDVERSION".\n"
-    printf "The latest version is    "$LATESTVERSION" do you want to upgrade now? (y/n)\n"
-    read -n 1
-    printf "\n"
-    if [[ "$REPLY" = "y" || "$REPLY" = "Y" ]];  ## Upgrade requested
-    then
-        printf "\nUpgrading now...\n"
-        cd /home/pi
-        rm update.sh >/dev/null 2>/dev/null
-        wget https://raw.githubusercontent.com/BritishAmateurTelevisionClub/portsdown4/master/update.sh
-        chmod +x update.sh
-        source /home/pi/update.sh -p
-        exit
-    else                                        ##  Upgrade available, but rejected
-        printf "Not upgrading\n"
-        printf "The installed version is "$INSTALLEDVERSION".\n"
-        printf "The latest version is    "$LATESTVERSION".\n"
-        sleep 2
-    fi
-else                                            ## Version Error 
-    printf "There has been an error, or the installed version is newer than the published version\n"
-    printf "The installed version is "$INSTALLEDVERSION".\n"
-    printf "The latest version is    "$LATESTVERSION".\n\n"
-    printf "Do you want to force an upgrade now? (y/n)\n"
-    read -n 1
-    printf "\n"
-    if [[ "$REPLY" = "y" || "$REPLY" = "Y" ]]; then  ## Force upgrade requested
-        printf "\nUpgrading now...\n"
-        cd /home/pi
-        rm update.sh >/dev/null 2>/dev/null
-        wget https://raw.githubusercontent.com/BritishAmateurTelevisionClub/portsdown4/master/update.sh
-        chmod +x update.sh -p
-        /home/pi/update.sh
-        exit
-    elif [[ "$REPLY" = "d" || "$REPLY" = "D" ]]; then  ## Development upgrade requested
-        printf "\nUpgrading now to the Development Version...\n"
-        cd /home/pi
-        rm update.sh >/dev/null 2>/dev/null
-        wget https://raw.githubusercontent.com/davecrump/portsdown4/master/update.sh
-        chmod +x update.sh
-        /home/pi/update.sh -d
-        exit
-    else                                        ## Force upgrade not required
-        printf "Not upgrading\n"
-        sleep 2
-    fi
-    exit
-fi
+chmod +x "$UPDATE_TMP" || exit 1
+mv -f -- "$UPDATE_TMP" "$UPDATE_FILE" || exit 1
+UPDATE_TMP=""
+printf 'Updating from %s/portsdown4_NTSC...\n' "$GIT_SRC"
+cd /home/pi || exit 1
+bash "$UPDATE_FILE" -p
