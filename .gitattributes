@@ -1,5 +1,5 @@
-"install_portsdown.sh merge=ours" 
-"scripts/a.sh merge=ours" 
-"update.sh merge=ours" 
+* text=auto eol=lf
 
-text eol=lf 
+install_portsdown.sh merge=ours
+scripts/a.sh merge=ours
+update.sh merge=ours

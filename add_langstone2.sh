@@ -9,24 +9,97 @@ PCONFIGFILE="/home/pi/rpidatv/scripts/portsdown_config.txt"
 ############ Function to Write to Config File ###############
 
 set_config_var() {
-lua - "$1" "$2" "$3" <<EOF > "$3.bak"
+local config_tmp
+config_tmp=$(mktemp -- "$3.tmp.XXXXXXXX") || return 1
+if lua - "$1" "$2" "$3" <<'PORTSDOWN_CONFIG_LUA' > "$config_tmp"
 local key=assert(arg[1])
 local value=assert(arg[2])
 local fn=assert(arg[3])
-local file=assert(io.open(fn))
-local made_change=false
+
+-- Portsdown config input: retain text values; remove CRLF and optional UTF-8 BOM.
+local function fail(message)
+  io.stderr:write("Portsdown config: ", fn, ": ", key, ": ", message, "\n")
+  os.exit(1)
+end
+
+local function clean_line(line, first)
+  if line:find("%z") then fail("embedded NUL in configuration") end
+  if first then line = line:gsub("^\239\187\191", "") end
+  return (line:gsub("\r+$", ""))
+end
+
+local function parse(line)
+  -- Keep legacy support for a leading # on config entries.
+  return line:match("^#?%s*([^=]-)%s*=(.*)$")
+end
+
+local function numeric_type(name)
+  local base = name:match("^[dt]%d+(.+)$") or name
+  if name:match("^psr%d+$") or name:match("^[qt]sr%d+$") then return "symbolrate" end
+  if name:match("^pfreq%d+$") then return "freqoutput" end
+  if name:match("^[qt]freq%d+$") then return "freq0" end
+  if name:match("^2nd") then base = name:sub(4) end
+  return base
+end
+
+local integer_keys = { freq=true, symbolrate=true, expports=true, limegain=true, explevel=true, muntjacgain=true, plutopwr=true, rfpower=true, fec=true, pidstart=true, pidvideo=true, pidaudio=true, pidpmt=true, serviceid=true, gpio_i=true, gpio_q=true, analogcaminput=true, analogcamstandard=true, outputstandard=true, micgain=true, adfref=true, upsample=true, guard=true, udpport=true, udpinport=true, udpoutport=true, lkvport=true, vlcvolume=true, qoffset=true, sr0=true, sr1=true, freq0=true, freq1=true, tstimeout=true, tstimeout1=true, scanwidth=true, scanwidth1=true, chan=true, chan1=true, euport=true, usport=true, jpport=true, auport=true, testport=true }
+local decimal_keys = { freqoutput=true, attenlevel=true, limecalfreq=true }
+local bounds = { symbolrate={1, 2147483}, expports={0, 31}, limegain={0, 100}, freqoutput={0, nil}, sr0={1, nil}, sr1={1, nil}, adfref={1, nil}, udpport={1, 65535}, udpinport={1, 65535}, udpoutport={1, 65535}, lkvport={1, 65535}, euport={1, 65535}, usport={1, 65535}, jpport={1, 65535}, auport={1, 65535}, testport={1, 65535}, pidstart={0, 8191}, pidvideo={0, 8191}, pidaudio={0, 8191}, pidpmt={0, 8191}, serviceid={0, 65535} }
+local required = { symbolrate=true, expports=true, freqoutput=true, fec=true, limegain=true, attenlevel=true, adfref=true, udpinport=true, udpoutport=true }
+
+local function validate(value)
+  if value:find("[%z\1-\8\10-\31\127]") then fail("invalid control character") end
+  local kind = numeric_type(key)
+  if not integer_keys[kind] and not decimal_keys[kind] then return value end
+  value = value:match("^%s*(.-)%s*$")
+  local valid
+  if integer_keys[kind] then
+    valid = value:match("^[+-]?%d+$")
+  else
+    valid = value:match("^[+-]?%d+%.?%d*$") or value:match("^[+-]?%.%d+$")
+  end
+  local number = valid and tonumber(value)
+  if not number or number ~= number or math.abs(number) == math.huge then
+    fail("expected a " .. (integer_keys[kind] and "decimal integer" or "decimal number"))
+  end
+  -- All integer fields here are consumed as signed integers by the existing code.
+  if integer_keys[kind] and (number < -2147483648 or number > 2147483647) then
+    fail("integer outside supported range")
+  end
+  local limit = bounds[kind]
+  if limit and ((limit[1] and number < limit[1]) or (limit[2] and number > limit[2])) then
+    fail("number outside supported range")
+  end
+  -- Canonical decimal integers avoid Bash interpreting 08/09 as octal.
+  if integer_keys[kind] then return string.format("%.0f", number) end
+  return (value:gsub("^%+", ""))
+end
+
+if key == "" or key:find("[%c=]") then fail("invalid key") end
+value = validate(value)
+local file, err = io.open(fn, "r")
+if not file then fail(err or "cannot open file") end
+local first, made_change = true, false
 for line in file:lines() do
-if line:match("^#?%s*"..key.."=.*$") then
-line=key.."="..value
-made_change=true
+  line = clean_line(line, first)
+  first = false
+  local name = parse(line)
+  if name == key then
+    line = key .. "=" .. value
+    made_change = true
+  end
+  print(line)
 end
-print(line)
-end
-if not made_change then
-print(key.."="..value)
-end
-EOF
-mv "$3.bak" "$3"
+file:close()
+if not made_change then print(key .. "=" .. value) end
+PORTSDOWN_CONFIG_LUA
+then
+  if chmod --reference="$3" "$config_tmp" && mv -f -- "$config_tmp" "$3"; then
+    return 0
+  fi
+fi
+rm -f -- "$config_tmp"
+return 1
 }
 
 ############################################################
