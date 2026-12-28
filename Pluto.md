@@ -1,6 +1,3 @@
-This version DOES support the original software as built per the [BATC Pluto Wiki page] (https://wiki.batc.org.uk/Portsdown_4_Pluto) however I do NOT recommend it.
-This is because that software is VERY old, (2020) and does NOT support pilots, small frames, or the pluto plus.
-
 Here's how to build the latest version, and patch it to support pilots:
 
 1. Install drivers from https://wiki.analog.com/university/tools/pluto/drivers/windows

@@ -453,15 +453,15 @@ else # h264
     if [ "$FORMAT" == "720p" ] ; then
       VIDEO_WIDTH=1280
       VIDEO_HEIGHT=720
-      VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+      VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
     elif [ "$FORMAT" == "1080p" ] ; then
       VIDEO_WIDTH=1920
       VIDEO_HEIGHT=1080
-      VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+      VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
     else
       VIDEO_WIDTH=720
       VIDEO_HEIGHT=480
-      VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+      VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
     fi
 fi
 
@@ -475,10 +475,10 @@ case "$FORMAT" in
   "720p")  TX_WIDTH=1280; TX_HEIGHT=720;  TX_SAR="1/1"; TX_CANVAS_WIDTH=1280 ;;
   *)       TX_WIDTH=720;  TX_HEIGHT=480;  TX_SAR="8/9"; TX_CANVAS_WIDTH=640 ;;
 esac
-TX_FPS=30
-if [ "$MODE_INPUT" == "ANALOGCAM" ] && [ "$TX_HEIGHT" == "480" ]; then
-  TX_FPS="30000/1001"
-fi
+# Exact NTSC output cadence for every FFmpeg video encoder, independent of capture.
+TX_FPS="30000/1001"
+TX_GOP=30                         # About one second; GOP length is an integer.
+TX_H264_TICK_RATE="60000/1001"    # H.264 VUI clock ticks at twice the picture rate.
 
 # Fit the source display aspect ratio into a square-pixel canvas, then
 # convert to the requested encoded size/SAR. Pad rather than stretch.
@@ -693,7 +693,9 @@ case "$MODE_INPUT" in
         rpidatv/bin/ffmpeg -thread_queue_size 2048 \
           -f v4l2 -input_format h264 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
           -i $VID_PICAM \
-          -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
+          -r "$TX_FPS" -fps_mode cfr \
+          -c:v h264_omx -b:v $BITRATE_VIDEO -g "$TX_GOP" \
+          -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
           -f flv \
           rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
 
@@ -707,8 +709,10 @@ case "$MODE_INPUT" in
           \
           -f lavfi -ac 1 \
           -i "sine=frequency=500:beep_factor=4:sample_rate=44100:duration=0" \
+          -r "$TX_FPS" -fps_mode cfr \
           \
-          -c:v h264_omx -b:v $BITRATE_VIDEO -g 25 \
+          -c:v h264_omx -b:v $BITRATE_VIDEO -g "$TX_GOP" \
+          -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
           -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
           -f flv \
           rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
@@ -723,9 +727,11 @@ case "$MODE_INPUT" in
           \
           -f alsa -thread_queue_size 2048 -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
           -i hw:$AUDIO_CARD_NUMBER,0 \
+          -r "$TX_FPS" -fps_mode cfr \
           -filter_complex "[1:a]${AUDIO_FILTER}[a]" -map 0:v:0 -map "[a]" \
           \
-          -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
+          -c:v h264_omx -b:v $BITRATE_VIDEO -g "$TX_GOP" \
+          -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
           -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
           -f flv \
           rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
@@ -910,9 +916,11 @@ fi
           $PATHRPI"/ffmpeg" -loglevel $MODE_DEBUG -thread_queue_size 2048 \
             -f v4l2 -input_format h264 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
             -i $VID_PICAM \
-            -filter_complex "[0:v]${CAPTION:-null}[v]" -map "[v]" -framerate 29.97 \
+            -r "$TX_FPS" -fps_mode cfr \
+            -filter_complex "[0:v]${CAPTION:-null}[v]" -map "[v]" \
             -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" -c:v h264_omx -b:v 576k \
-            -g 30 \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
+            -g "$TX_GOP" \
             -f flv $STREAM_URL/$STREAM_KEY &
         else
           $PATHRPI"/ffmpeg" -loglevel $MODE_DEBUG -itsoffset "$ITS_OFFSET" \
@@ -920,10 +928,12 @@ fi
             -i $VID_PICAM -thread_queue_size 2048 \
             -f alsa -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
             -i hw:$AUDIO_CARD_NUMBER,0 \
-            -filter_complex "[0:v]${CAPTION:-null}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" -framerate 29.97 \
+            -r "$TX_FPS" -fps_mode cfr \
+            -filter_complex "[0:v]${CAPTION:-null}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
             -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" -c:v h264_omx -b:v 512k \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
             -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
-            -g 30 \
+            -g "$TX_GOP" \
             -f flv $STREAM_URL/$STREAM_KEY &
         fi
       ;;
@@ -936,6 +946,7 @@ fi
             -analyzeduration 0 -probesize 2048  -fpsprobesize 0 -thread_queue_size 512\
             -f v4l2 -framerate $VIDEO_FPS -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT"\
             -i $VID_PICAM -fflags nobuffer \
+            -r "$TX_FPS" -fps_mode cfr \
             \
             -filter_complex "[0:v]${CAPTION:-null}[v]" -map "[v]" -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
             -f mpegts  -blocksize 1880 \
@@ -956,6 +967,7 @@ fi
             \
             -f lavfi -ac 1 \
             -i "sine=frequency=500:beep_factor=4:sample_rate=44100:duration=0" \
+            -r "$TX_FPS" -fps_mode cfr \
             \
             -filter_complex "[0:v]${CAPTION:-null}[v]" -map "[v]" -map 1:a:0 -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
             -f mpegts  -blocksize 1880 -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS\
@@ -979,7 +991,7 @@ fi
             \
             -f alsa -thread_queue_size 2048 -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
             -i hw:$AUDIO_CARD_NUMBER,0 \
-            
+            -r "$TX_FPS" -fps_mode cfr \
             -filter_complex "[0:v]${CAPTION:-null}[v];[1:a]${AUDIO_FILTER}[a]"  -map "[v]" -map "[a]" -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
             -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS \
             -f mpegts  -blocksize 1880 \
@@ -1127,9 +1139,10 @@ fi
         -f v4l2 -input_format $INPUT_FORMAT -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
         -i $VID_WEBCAM \
         $AUDIO_INPUT \
+        -r "$TX_FPS" -fps_mode cfr \
         -filter_complex "[0:v]${TX_VIDEO_FILTER}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
-        -c:v h264_omx -b:v $BITRATE_VIDEO -g $TX_FPS \
-        -bsf:v "h264_metadata=tick_rate=$((TX_FPS*2)):fixed_frame_rate_flag=1:sample_aspect_ratio=${TX_SAR}:aud=insert" \
+        -c:v h264_omx -b:v $BITRATE_VIDEO -g "$TX_GOP" \
+        -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}:fixed_frame_rate_flag=1:sample_aspect_ratio=${TX_SAR}:aud=insert" \
         -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
         -f flv \
         rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
@@ -1159,8 +1172,10 @@ fi
           -i $ANALOGCAMNAME \
           -f alsa -thread_queue_size 2048 -channels $AUDIO_CHANNELS -sample_rate $AUDIO_SAMPLE \
           -i plughw:$AUDIO_CARD_NUMBER,0 \
-          -filter_complex "[0:v]yadif=mode=send_frame:parity=auto:deint=all,setsar=8/9,${TX_VIDEO_FILTER/,fps=${TX_FPS}/}[v];[1:a]asetpts=N/SR/TB,${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
-          -fps_mode passthrough -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
+          -r "$TX_FPS" -fps_mode cfr \
+          -filter_complex "[0:v]yadif=mode=send_frame:parity=auto:deint=all,setsar=8/9,${TX_VIDEO_FILTER}[v];[1:a]asetpts=N/SR/TB,${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
+          -c:v h264_omx -b:v $BITRATE_VIDEO -g "$TX_GOP" \
+          -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
           -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
           -f flv \
           rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
@@ -1481,8 +1496,10 @@ fi
 
       $PATHRPI"/ffmpeg" -loglevel $MODE_DEBUG -thread_queue_size 2048 \
         -re -loop 1 \
-        -i $IMAGEFILE -framerate 1 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
+        -i $IMAGEFILE  -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
+        -r "$TX_FPS" -fps_mode cfr \
         -c:v h264_omx -b:v $BITRATE_VIDEO \
+        -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
         -f flv \
         rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
       exit
@@ -1520,8 +1537,10 @@ fi
          $PATHRPI"/ffmpeg" -loglevel $MODE_DEBUG -thread_queue_size 2048 \
           -re -loop 1 \
           -i $IMAGEFILE \
-          -framerate 29.97 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
+          -r "$TX_FPS" -fps_mode cfr \
+          -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
           -c:v h264_omx -b:v $BITRATE_VIDEO \
+          -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
           -f flv \
           rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
       exit
@@ -1548,10 +1567,11 @@ fi
          $PATHRPI"/ffmpeg" -loglevel $MODE_DEBUG -thread_queue_size 2048 \
             -re -loop 1 \
             -i $IMAGEFILE \
+            -r "$TX_FPS" -fps_mode cfr \
             -filter_complex "[0:v]crop=720:480:(iw-720)/2:(ih-480)/2[v]" -map "[v]" \
             -color_range 1  -colorspace 1 -color_trc 1 -color_primaries 1 -bf 0 \
-            -framerate 29.97 -video_size 720x480 -c:v h264_omx -b:v $BITRATE_VIDEO \
-            
+            -video_size 720x480 -c:v h264_omx -b:v $BITRATE_VIDEO \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
         -f flv \
         rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
       exit
@@ -1736,6 +1756,8 @@ fi
         ;;
       esac
 
+      # Incoming encoded TS is passed through/remuxed, not frame-rate converted.
+      # The upstream encoder must already output 30000/1001 for the NTSC standard.
       # Now generate the stream
       if [ "$MODE_INPUT" == "IPTSIN" ]; then                        # TS with service info
         netcat -u -4 -l $UDPINPORT > videots &
@@ -1874,7 +1896,7 @@ fi
       fi
       VIDEO_WIDTH="720"
       VIDEO_HEIGHT="480"
-      VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+      VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
       # Newer C920/C920x does not advertise 720x480. Capture its native
       # 864x480 MJPEG mode at 30 fps and center-crop to 720x480 for MPEG-2.
       if [ "$WEBCAM_TYPE" == "NewerC920" ]; then
@@ -1916,7 +1938,7 @@ fi
         VIDEO_WIDTH="640"
         VIDEO_HEIGHT="360"
       fi
-      VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+      VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
       SCALE=""
     ;;
     WEBCAMHDMPEG-2)
@@ -1942,7 +1964,7 @@ fi
       fi
       VIDEO_WIDTH="1280"
       VIDEO_HEIGHT="720"
-      VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+      VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
     ;;
     esac
 
@@ -2020,8 +2042,10 @@ fi
           $PATHRPI"/ffmpeg" -loglevel $MODE_DEBUG -thread_queue_size 2048\
             -f v4l2 $WEBCAM_CAPTURE_FORMAT -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
             -i $VID_USB \
-            -framerate 29.97 -c:v h264_omx -b:v 576k \
-            -filter_complex "[0:v]${CAPTION}${SCALE}yadif=0:1:0[v]" -map "[v]" -g 30 \
+            -r "$TX_FPS" -fps_mode cfr \
+            -c:v h264_omx -b:v 576k \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
+            -filter_complex "[0:v]${CAPTION}${SCALE}yadif=0:1:0[v]" -map "[v]" -g "$TX_GOP" \
             -f flv $STREAM_URL/$STREAM_KEY &
         else
           # With audio
@@ -2030,9 +2054,11 @@ fi
             -i $VID_USB \
             -f alsa -thread_queue_size 2048 -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
             -i hw:$AUDIO_CARD_NUMBER,0 \
-            -framerate 29.97 -c:v h264_omx -b:v 512k \
+            -r "$TX_FPS" -fps_mode cfr \
+            -c:v h264_omx -b:v 512k \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
             -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
-            -filter_complex "[0:v]${CAPTION}${SCALE}yadif=0:1:0[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" -g 30 \
+            -filter_complex "[0:v]${CAPTION}${SCALE}yadif=0:1:0[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" -g "$TX_GOP" \
             -f flv $STREAM_URL/$STREAM_KEY &
         fi
 
@@ -2054,6 +2080,7 @@ exit
           -analyzeduration 0 -probesize 2048  -fpsprobesize 0 -thread_queue_size 512 \
           -f v4l2 $WEBCAM_CAPTURE_FORMAT -framerate $VIDEO_FPS -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
           -i $VID_USB -fflags nobuffer \
+          -r "$TX_FPS" -fps_mode cfr \
           \
           -c:v mpeg2video -threads:v 4 -thread_type:v slice -mbd simple -cmp sad -subcmp sad -trellis 0 -filter_complex "[0:v]${CAPTION}${SCALE}format=yuv420p,hqdn3d=2:1.5:3:2.25[v]" -map "[v]" \
           -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v  $BITRATE_VIDEO \
@@ -2075,6 +2102,7 @@ exit
           \
           -f lavfi -ac 1 \
           -i "sine=frequency=500:beep_factor=4:sample_rate=44100:duration=0" \
+          -r "$TX_FPS" -fps_mode cfr \
           \
           -c:v mpeg2video -threads:v 4 -thread_type:v slice -mbd simple -cmp sad -subcmp sad -trellis 0 -filter_complex "[0:v]${CAPTION}${SCALE}scale=720:480,format=yuv420p,hqdn3d=2:1.5:3:2.25[v]" -map "[v]" -map 1:a:0 \
           -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v  $BITRATE_VIDEO\
@@ -2102,6 +2130,7 @@ exit
           \
           -f alsa -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
           -i hw:$AUDIO_CARD_NUMBER,0 \
+          -r "$TX_FPS" -fps_mode cfr \
           \
           -c:v mpeg2video -threads:v 4 -thread_type:v slice -mbd simple -cmp sad -subcmp sad -trellis 0 \
           -filter_complex "[0:v]${CAPTION}${SCALE}format=yuv420p,hqdn3d=2:1.5:3:2.25[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
@@ -2240,7 +2269,9 @@ exit
           $PATHRPI"/ffmpeg" -loglevel $MODE_DEBUG -thread_queue_size 2048 \
             -f image2 -loop 1 \
             -i $IMAGEFILE \
-            -framerate 29.97 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" -c:v h264_omx -b:v 576k \
+            -r "$TX_FPS" -fps_mode cfr \
+            -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" -c:v h264_omx -b:v 576k \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
             -filter_complex "[0:v]${CAPTION:-null}[v]" -map "[v]" \
             \
             -f flv $STREAM_URL/$STREAM_KEY &
@@ -2251,8 +2282,10 @@ exit
             \
             -f alsa -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
             -i hw:$AUDIO_CARD_NUMBER,0 \
+            -r "$TX_FPS" -fps_mode cfr \
             -filter_complex "[1:a]${AUDIO_FILTER}[a]" -map 0:v:0 -map "[a]" \
-            -framerate 29.97 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" -c:v h264_omx -b:v 512k \
+            -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" -c:v h264_omx -b:v 512k \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
             -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
             -f flv $STREAM_URL/$STREAM_KEY &
         fi
@@ -2266,8 +2299,9 @@ exit
             -re -loop 1 \
             -framerate 5 -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
             -i $IMAGEFILE \
+            -r "$TX_FPS" -fps_mode cfr \
             \
-            -filter_complex "[0:v]fps=10[v]" -map "[v]" -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
+            -filter_complex "[0:v]fps=${TX_FPS}[v]" -map "[v]" -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
             -f mpegts  -blocksize 1880 \
             -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
             -mpegts_service_id $SERVICEID \
@@ -2286,8 +2320,9 @@ exit
             \
             -f lavfi -ac 1 \
             -i "sine=frequency=500:beep_factor=4:sample_rate=44100:duration=0" \
+            -r "$TX_FPS" -fps_mode cfr \
             \
-            -filter_complex "[0:v]fps=10[v]" -map "[v]" -map 1:a:0 -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
+            -filter_complex "[0:v]fps=${TX_FPS}[v]" -map "[v]" -map 1:a:0 -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
             -f mpegts  -blocksize 1880 -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS\
             -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
             -mpegts_service_id $SERVICEID \
@@ -2311,14 +2346,15 @@ exit
             -thread_queue_size 512 \
             -f alsa -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
             -i hw:$AUDIO_CARD_NUMBER,0 \
+            -r "$TX_FPS" -fps_mode cfr \
             \
-            -filter_complex "[0:v]fps=10[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
+            -filter_complex "[0:v]fps=${TX_FPS}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
             -f mpegts  -blocksize 1880 -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS\
             -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
             -mpegts_service_id $SERVICEID \
             -mpegts_pmt_start_pid $PIDPMT -streamid 0:"$PIDVIDEO" -streamid 1:"$PIDAUDIO" \
             -metadata service_provider=$CHANNEL -metadata service_name=$CALL \
-            -muxrate $BITRATE_TS -y  &
+            -muxrate $BITRATE_TS -y $OUTPUT &
         fi
       ;;
     esac
@@ -2333,7 +2369,9 @@ exit
         "STREAMER")
           rpidatv/bin/ffmpeg -thread_queue_size 2048 -fifo_size 229376 \
             -i udp://"$LKVUDP":"$LKVPORT" \
+            -r "$TX_FPS" -fps_mode cfr \
             -c:v h264_omx -b:v 1024k \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
             -c:a libfdk_aac -profile:a aac_low -ar 48000 -b:a $BITRATE_AUDIO \
             -filter_complex "[0:a]${AUDIO_FILTER}[a]" -map 0:v:0 -map "[a]" \
             -f flv $STREAM_URL/$STREAM_KEY &
@@ -2342,7 +2380,9 @@ exit
         "PLUTO")
           rpidatv/bin/ffmpeg -thread_queue_size 2048 -fifo_size 229376 \
             -i udp://"$LKVUDP":"$LKVPORT" \
-            -c:v h264_omx -b:v $BITRATE_VIDEO -g 30 \
+            -r "$TX_FPS" -fps_mode cfr \
+            -c:v h264_omx -b:v $BITRATE_VIDEO -g "$TX_GOP" \
+            -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
             -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO\
             -filter_complex "[0:a]${AUDIO_FILTER}[a]" -map 0:v:0 -map "[a]" \
             -f flv \
@@ -2377,17 +2417,17 @@ exit
         v4l2-ctl --device="$VID_WEBCAM" --set-fmt-video=width=1920,height=1080,pixelformat=1
           VIDEO_WIDTH=1920
           VIDEO_HEIGHT=1080
-          VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+          VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
         elif [ "$FORMAT" == "720p" ]; then
           v4l2-ctl --device="$VID_WEBCAM" --set-fmt-video=width=1280,height=720,pixelformat=1
           VIDEO_WIDTH=1280
           VIDEO_HEIGHT=720
-          VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+          VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
         else
           v4l2-ctl --device="$VID_WEBCAM" --set-fmt-video=width=720,height=480,pixelformat=1
           VIDEO_WIDTH=720
           VIDEO_HEIGHT=480
-          VIDEO_FPS=30 #yes we know it's suppose to bne 29.97, but input is actually 30fps. We'll fix this later.
+          VIDEO_FPS=30 # Capture rate only; FFmpeg normalizes TX cadence separately.
         fi
 
       fi
@@ -2401,19 +2441,20 @@ exit
         INPUT_FORMAT="nv12"
         VIDEO_WIDTH=$TX_WIDTH
         VIDEO_HEIGHT=$TX_HEIGHT
-        VIDEO_FPS=$TX_FPS
+        VIDEO_FPS=30 # Keep capture settings independent of TX cadence.
 
         echo "CamLink TX: ${TX_WIDTH}x${TX_HEIGHT}p at ${TX_FPS} fps"
 
         $PATHRPI"/ffmpeg" -nostdin -thread_queue_size 2048 \
-          -f v4l2 -input_format $INPUT_FORMAT -framerate $VIDEO_FPS \
+          -f v4l2 -input_format $INPUT_FORMAT \
           -video_size "$VIDEO_WIDTH"x"$VIDEO_HEIGHT" \
           -i $VID_WEBCAM \
           -f alsa -thread_queue_size 2048 -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
           -i plughw:$AUDIO_CARD_NUMBER,0 \
+          -r "$TX_FPS" -fps_mode cfr \
           -filter_complex "[0:v]${TX_VIDEO_FILTER}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
-          -c:v h264_omx -b:v $BITRATE_VIDEO -g $TX_FPS \
-          -bsf:v "h264_metadata=tick_rate=$((TX_FPS*2)):fixed_frame_rate_flag=1:sample_aspect_ratio=${TX_SAR}:aud=insert" \
+          -c:v h264_omx -b:v $BITRATE_VIDEO -g "$TX_GOP" \
+          -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}:fixed_frame_rate_flag=1:sample_aspect_ratio=${TX_SAR}:aud=insert" \
           -c:a libfdk_aac -profile:a aac_low -ar 48000 -ac $AUDIO_CHANNELS -b:a $BITRATE_AUDIO \
           -f flv \
           rtmp://$PLUTOIP:7272/,$FREQ_OUTPUT,$MODTYPE,$CONSTLN,$SYMBOLRATE_K,$PFEC,$PLUTOPWR,nocalib,800,32,$PILOT,$FRAME,/$PLUTOCALL, &
@@ -2433,8 +2474,10 @@ exit
         $PATHRPI"/ffmpeg" -loglevel $MODE_DEBUG -thread_queue_size 2048 \
           -f v4l2 \
           -i $VID_WEBCAM \
+          -r "$TX_FPS" -fps_mode cfr \
           -c:v h264_omx -b:v 1024k \
-          -filter_complex "[0:v]${CAPTION}fps=29.97[v]" -map "[v]" -g 30 \
+          -bsf:v "h264_metadata=tick_rate=${TX_H264_TICK_RATE}" \
+          -filter_complex "[0:v]${CAPTION}fps=${TX_FPS}[v]" -map "[v]" -g "$TX_GOP" \
           -f flv $STREAM_URL/$STREAM_KEY &
 
         exit
@@ -2496,9 +2539,10 @@ exit
           \
           -f alsa -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
           -i hw:$AUDIO_CARD_NUMBER,0 \
+          -r "$TX_FPS" -fps_mode cfr \
           \
           -c:v h264_v4l2m2m \
-          -filter_complex "[0:v]${CAPTION}fps=fps=ntsc[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
+          -filter_complex "[0:v]${CAPTION}fps=${TX_FPS}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
           -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v  $BITRATE_VIDEO\
           \
           -color_range 1  -colorspace 1 -color_trc 1 -color_primaries 1 -bf 0 \
@@ -2565,9 +2609,10 @@ exit
           \
           -f alsa -ac $AUDIO_CHANNELS -ar $AUDIO_SAMPLE \
           -i hw:$AUDIO_CARD_NUMBER,0 \
+          -r "$TX_FPS" -fps_mode cfr \
           \
           -c:v h264_v4l2m2m \
-          -filter_complex "[0:v]${CAPTION}fps=fps=ntsc[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
+          -filter_complex "[0:v]${CAPTION}fps=${TX_FPS}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" \
           -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v  $BITRATE_VIDEO\
           \
           -color_range 1  -colorspace 1 -color_trc 1 -color_primaries 1 -bf 0 \
