@@ -57,6 +57,34 @@ if [ "${VERSION_CODENAME:-}" != "buster" ]; then
   exit 1
 fi
 
+# Configure US regional settings
+echo
+echo "-----------------------------------------"
+echo "----- Configuring Regional Settings -----"
+echo "-----------------------------------------"
+
+# US Pacific time (including daylight saving time)
+sudo ln -snf /usr/share/zoneinfo/America/Los_Angeles /etc/localtime || exit 1
+echo "America/Los_Angeles" | sudo tee /etc/timezone >/dev/null || exit 1
+sudo DEBIAN_FRONTEND=noninteractive dpkg-reconfigure tzdata || exit 1
+
+# US English UTF-8 locale
+sudo sed -i -E 's/^[#[:space:]]*en_US\.UTF-8[[:space:]]+UTF-8[[:space:]]*$/en_US.UTF-8 UTF-8/' /etc/locale.gen || exit 1
+if ! grep -qx 'en_US.UTF-8 UTF-8' /etc/locale.gen; then
+  echo "en_US.UTF-8 UTF-8" | sudo tee -a /etc/locale.gen >/dev/null || exit 1
+fi
+sudo locale-gen || exit 1
+sudo update-locale --reset LANG=en_US.UTF-8 || exit 1
+
+# US keyboard layout
+sudo tee /etc/default/keyboard >/dev/null <<'KEYBOARD' || exit 1
+XKBMODEL="pc105"
+XKBLAYOUT="us"
+XKBVARIANT=""
+XKBOPTIONS=""
+BACKSPACE="guess"
+KEYBOARD
+
 # Back up existing repository configuration
 APT_BACKUP="/etc/apt/portsdown-backup-$(date +%Y%m%d-%H%M%S)"
 sudo mkdir -p "$APT_BACKUP"
@@ -145,6 +173,8 @@ sudo apt-get -y install bc usbmount libvncserver-dev
 sudo apt-get -y install ttf-dejavu-core                                  # being depracated?
 sudo apt-get -y install fbi netcat imagemagick omxplayer
 sudo apt-get -y install libvdpau-dev libva-dev                           # For latest ffmpeg build
+# FFmpeg 7.1.6 runtime dependencies
+sudo apt-get -y install libharfbuzz0b libfribidi0 libmp3lame0 libx264-155 libatomic1 libva-x11-2
 sudo apt-get -y install libsqlite3-dev libi2c-dev                        # 201811300 Lime
 sudo apt-get -y install sshpass  # 201905090 For Jetson Nano
 sudo apt-get -y install libbsd-dev # 201910100 for raspi2raspi
