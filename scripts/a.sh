@@ -12,7 +12,7 @@ PATHSCRIPT="/home/pi/rpidatv/scripts"
 PCONFIGFILE="/home/pi/rpidatv/scripts/portsdown_config.txt"
 JCONFIGFILE="/home/pi/rpidatv/scripts/jetson_config.txt"
 PATH_LIME_CAL="/home/pi/rpidatv/scripts/limecalfreq.txt"
-# Audio bitrate for all H264 encoding modes (bps)
+# Audio bitrate for AAC encoding modes (bps)
 BITRATE_AUDIO=96000
 
 # Global FFmpeg audio processing filter (use anull to bypass)
@@ -414,12 +414,22 @@ let SYMBOLRATE_K=SYMBOLRATE/1000
 BITRATE_TS="$($PATHRPI"/dvb2iq" -s $SYMBOLRATE_K -f $FECNUM"/"$FECDEN \
               -d -r $UPSAMPLE -m $MODTYPE -c $CONSTLN $PILOTS $FRAMES )"
 
+# MPEG-2 video over TS: match the AAC-LC target used by the Pluto paths.
+# Set MPEG2_AUDIO_CODEC=mp2 for receivers that require the legacy audio.
+if [ "${MPEG2_AUDIO_CODEC:-aac}" = mp2 ]; then
+  MPEG2_AUDIO_RATE=64000
+  MPEG2_AUDIO_ARGS=(-c:a mp2 -b:a "$MPEG2_AUDIO_RATE" -ar 44100)
+else
+  MPEG2_AUDIO_RATE=$BITRATE_AUDIO
+  MPEG2_AUDIO_ARGS=(-c:a aac -profile:a aac_low -b:a "$MPEG2_AUDIO_RATE" -ar 48000)
+fi
+
 # Calculate the Video Bit Rate for MPEG-2 Sound/no sound
 if [ "$MODE_INPUT" == "CAMMPEG-2" ] || [ "$MODE_INPUT" == "ANALOGMPEG-2" ] \
   || [ "$MODE_INPUT" == "CAMHDMPEG-2" ] || [ "$MODE_INPUT" == "CARDMPEG-2" ] \
   || [ "$MODE_INPUT" == "CAM16MPEG-2" ] || [ "$MODE_INPUT" == "ANALOG16MPEG-2" ]; then
   if [ "$AUDIO_CHANNELS" != 0 ]; then                 # MPEG-2 with Audio
-    let BITRATE_VIDEO=(BITRATE_TS*75)/100-74000
+    BITRATE_VIDEO=$((BITRATE_TS * 75 / 100 - 10000 - MPEG2_AUDIO_RATE))
   else                                                # MPEG-2 no audio
     let BITRATE_VIDEO=(BITRATE_TS*75)/100-10000
   fi
@@ -970,7 +980,7 @@ fi
             -r "$TX_FPS" -fps_mode cfr \
             \
             -filter_complex "[0:v]${CAPTION:-null}[v]" -map "[v]" -map 1:a:0 -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
-            -f mpegts  -blocksize 1880 -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS\
+            -f mpegts  -blocksize 1880 "${MPEG2_AUDIO_ARGS[@]}" -ac "$AUDIO_CHANNELS"\
             -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
             -mpegts_service_id $SERVICEID \
             -mpegts_pmt_start_pid $PIDPMT -streamid 0:"$PIDVIDEO" -streamid 1:"$PIDAUDIO" \
@@ -993,7 +1003,7 @@ fi
             -i hw:$AUDIO_CARD_NUMBER,0 \
             -r "$TX_FPS" -fps_mode cfr \
             -filter_complex "[0:v]${CAPTION:-null}[v];[1:a]${AUDIO_FILTER}[a]"  -map "[v]" -map "[a]" -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
-            -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS \
+            "${MPEG2_AUDIO_ARGS[@]}" -ac "$AUDIO_CHANNELS" \
             -f mpegts  -blocksize 1880 \
             -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
             -mpegts_service_id $SERVICEID \
@@ -2106,7 +2116,7 @@ exit
           \
           -c:v mpeg2video -threads:v 4 -thread_type:v slice -mbd simple -cmp sad -subcmp sad -trellis 0 -filter_complex "[0:v]${CAPTION}${SCALE}scale=720:480,format=yuv420p,hqdn3d=2:1.5:3:2.25[v]" -map "[v]" -map 1:a:0 \
           -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v  $BITRATE_VIDEO\
-          -f mpegts -blocksize 1880 -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS\
+          -f mpegts -blocksize 1880 "${MPEG2_AUDIO_ARGS[@]}" -ac "$AUDIO_CHANNELS"\
           -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
           -mpegts_service_id $SERVICEID \
           -mpegts_pmt_start_pid $PIDPMT -streamid 0:"$PIDVIDEO" -streamid 1:"$PIDAUDIO" \
@@ -2137,7 +2147,7 @@ exit
           -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v  $BITRATE_VIDEO\
           \
           -color_range 1  -colorspace 1 -color_trc 1 -color_primaries 1 -bf 0   \
-          -blocksize 1880 -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS\
+          -blocksize 1880 "${MPEG2_AUDIO_ARGS[@]}" -ac "$AUDIO_CHANNELS"\
           -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
           -mpegts_service_id $SERVICEID \
           -mpegts_pmt_start_pid $PIDPMT -streamid 0:"$PIDVIDEO" -streamid 1:"$PIDAUDIO" \
@@ -2323,7 +2333,7 @@ exit
             -r "$TX_FPS" -fps_mode cfr \
             \
             -filter_complex "[0:v]fps=${TX_FPS}[v]" -map "[v]" -map 1:a:0 -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
-            -f mpegts  -blocksize 1880 -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS\
+            -f mpegts  -blocksize 1880 "${MPEG2_AUDIO_ARGS[@]}" -ac "$AUDIO_CHANNELS"\
             -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
             -mpegts_service_id $SERVICEID \
             -mpegts_pmt_start_pid $PIDPMT -streamid 0:"$PIDVIDEO" -streamid 1:"$PIDAUDIO" \
@@ -2349,7 +2359,7 @@ exit
             -r "$TX_FPS" -fps_mode cfr \
             \
             -filter_complex "[0:v]fps=${TX_FPS}[v];[1:a]${AUDIO_FILTER}[a]" -map "[v]" -map "[a]" -b:v $BITRATE_VIDEO -minrate:v $BITRATE_VIDEO -maxrate:v $BITRATE_VIDEO \
-            -f mpegts  -blocksize 1880 -acodec mp2 -b:a 64K -ar 44100 -ac $AUDIO_CHANNELS\
+            -f mpegts  -blocksize 1880 "${MPEG2_AUDIO_ARGS[@]}" -ac "$AUDIO_CHANNELS"\
             -mpegts_original_network_id 1 -mpegts_transport_stream_id 1 \
             -mpegts_service_id $SERVICEID \
             -mpegts_pmt_start_pid $PIDPMT -streamid 0:"$PIDVIDEO" -streamid 1:"$PIDAUDIO" \
